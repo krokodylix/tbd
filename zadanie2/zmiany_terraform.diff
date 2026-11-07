@@ -1,0 +1,103 @@
+diff --git a/snowflake/governance.tf b/snowflake/governance.tf
+index 5b4a0dc..9f4cc7c 100644
+--- a/snowflake/governance.tf
++++ b/snowflake/governance.tf
+@@ -3,7 +3,9 @@ locals {
+   # Roles that see raw values. PIPELINE_ADMIN must be here: dynamic tables and dbt models are
+   # built as their owner role, and would otherwise store already-masked values.
+   raw_roles      = ["PII_ADMIN", "PIPELINE_ADMIN"]
+-  all_rows_roles = ["PII_ADMIN", "PIPELINE_ADMIN", "ANALYST", "ACCOUNTADMIN"]
++  # MARKETING widzi wszystkie wiersze: segmentacja wymaga pełnej bazy klientów ze wszystkich krajów
++  # (identyfikację blokuje maskowanie, nie filtr wierszy).
++  all_rows_roles = ["PII_ADMIN", "PIPELINE_ADMIN", "ANALYST", "ACCOUNTADMIN", "MARKETING"]
+   sql_list       = { for k, v in { raw = local.raw_roles, all_rows = local.all_rows_roles } : k => join(", ", [for r in v : "'${r}'"]) }
+ 
+   support_countries = { SUPPORT_USER = ["PL", "NL"] }
+diff --git a/snowflake/roles.tf b/snowflake/roles.tf
+index 0bc7327..22e4768 100644
+--- a/snowflake/roles.tf
++++ b/snowflake/roles.tf
+@@ -1,9 +1,11 @@
+ locals {
+-  roles = ["PIPELINE_ADMIN", "INGEST", "ANALYST", "SUPPORT", "PII_ADMIN"]
++  roles = ["PIPELINE_ADMIN", "INGEST", "ANALYST", "SUPPORT", "PII_ADMIN", "MARKETING"]
+   demo_users = {
+     ANALYST_USER   = "ANALYST"
+     SUPPORT_USER   = "SUPPORT"
+     PII_ADMIN_USER = "PII_ADMIN"
++    # Zadanie 2 (zespół z5): marketing segmentuje klientów, ale nie może ich zidentyfikować.
++    MARKETING_USER = "MARKETING"
+   }
+   demo_roles   = toset(values(local.demo_users))
+   data_schemas = toset(["BRONZE", "SILVER", "GOLD"])
+@@ -78,7 +80,7 @@ resource "snowflake_grant_privileges_to_account_role" "pipeline_integrations" {
+ # Every role that owns or reads Iceberg tables needs USAGE on the external volume
+ # (Horizon vended credentials fail otherwise).
+ resource "snowflake_grant_privileges_to_account_role" "external_volume" {
+-  for_each          = toset(["PIPELINE_ADMIN", "INGEST", "ANALYST", "SUPPORT", "PII_ADMIN"])
++  for_each          = toset(["PIPELINE_ADMIN", "INGEST", "ANALYST", "SUPPORT", "PII_ADMIN", "MARKETING"])
+   account_role_name = snowflake_account_role.roles[each.value].name
+   privileges        = ["USAGE"]
+   on_account_object {
+@@ -148,6 +150,21 @@ resource "snowflake_grant_privileges_to_account_role" "demo_warehouse" {
+   }
+ }
+ 
++# Zadanie 2: future grants (demo_future_select) obejmują tylko obiekty utworzone PO dodaniu roli.
++# Dynamic tables (Terraform) i tabele dbt już istnieją, więc MARKETING dostaje SELECT także na
++# wszystkich istniejących tabelach w SILVER i GOLD (BRONZE ma jawne granty w bronze.tf).
++resource "snowflake_grant_privileges_to_account_role" "marketing_existing_select" {
++  for_each          = { for p in setproduct(["SILVER", "GOLD"], ["ICEBERG TABLES", "DYNAMIC TABLES"]) : "${p[0]}.${p[1]}" => p }
++  account_role_name = snowflake_account_role.roles["MARKETING"].name
++  privileges        = ["SELECT"]
++  on_schema_object {
++    all {
++      object_type_plural = each.value[1]
++      in_schema          = snowflake_schema.schemas[each.value[0]].fully_qualified_name
++    }
++  }
++}
++
+ # Standard hierarchy: custom roles roll up to SYSADMIN (and so to ACCOUNTADMIN). Needed so the
+ # ACCOUNTADMIN-owned OPS.STOP_ALL()/START_ALL() can suspend PIPELINE_ADMIN-owned objects.
+ # Masking keys on CURRENT_ROLE(), so inheriting PIPELINE_ADMIN doesn't unmask anything.
+diff --git a/snowflake/sql/mp_pii_date.sql b/snowflake/sql/mp_pii_date.sql
+index 6bbc318..c4d2bef 100644
+--- a/snowflake/sql/mp_pii_date.sql
++++ b/snowflake/sql/mp_pii_date.sql
+@@ -1,5 +1,7 @@
+ CASE
+   WHEN CURRENT_ROLE() IN (${raw_roles}) THEN val
+   WHEN CURRENT_ROLE() = 'SUPPORT' THEN DATE_FROM_PARTS(YEAR(val), 1, 1)
++  -- Zadanie 2 (z5), własny pomysł: dekada urodzenia (grupa wiekowa do segmentacji): 1987-06-14 -> 1980-01-01
++  WHEN CURRENT_ROLE() = 'MARKETING' THEN DATE_FROM_PARTS(FLOOR(YEAR(val) / 10) * 10, 1, 1)
+   ELSE NULL
+ END
+diff --git a/snowflake/sql/mp_pii_string.sql b/snowflake/sql/mp_pii_string.sql
+index 04ebacb..dd77833 100644
+--- a/snowflake/sql/mp_pii_string.sql
++++ b/snowflake/sql/mp_pii_string.sql
+@@ -10,5 +10,23 @@ CASE
+       WHEN 'CARD'  THEN val
+       ELSE '***'
+     END
++  -- Zadanie 2 (z5): marketing segmentuje, ale nie identyfikuje.
++  WHEN CURRENT_ROLE() = 'MARKETING' THEN
++    CASE SYSTEM$GET_TAG_ON_CURRENT_COLUMN('${tag}')
++      -- co drugi znak: Kowalski -> K*w*l*k*
++      WHEN 'NAME'    THEN REGEXP_REPLACE(val, '(.).', '\\1*')
++      -- własny pomysł: pseudonim lokalnej części + prawdziwa domena (segment wg dostawcy poczty,
++      -- stały pseudonim pozwala liczyć i łączyć): jan@wp.pl -> 1a2b3c4d@wp.pl
++      WHEN 'EMAIL'   THEN LEFT(SHA2(LOWER(SPLIT_PART(val, '@', 1))), 8) || '@' || LOWER(SPLIT_PART(val, '@', 2))
++      -- własny pomysł: zostaje format (kraj/typ numeru), znika każda cyfra: +48 600 100 200 -> +## ### ### ###
++      WHEN 'PHONE'   THEN REGEXP_REPLACE(val, '[0-9]', '#')
++      -- pierwszy i ostatni znak: 00-001 -> 0****1
++      WHEN 'ADDRESS' THEN LEFT(val, 1) || REPEAT('*', GREATEST(LENGTH(val) - 2, 0)) || RIGHT(val, 1)
++      -- tylko sieć /16: 10.1.2.3 -> 10.1.0.0
++      WHEN 'IP'      THEN SPLIT_PART(val, '.', 1) || '.' || SPLIT_PART(val, '.', 2) || '.0.0'
++      -- karta: marketing nie potrzebuje nic (NULL = brak karty zostaje NULL)
++      WHEN 'CARD'    THEN IFF(val IS NULL, NULL, '****')
++      ELSE '***'
++    END
+   ELSE '***'
+ END

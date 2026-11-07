@@ -1,0 +1,47 @@
+[cost] $ uv run -q python -m tbd_lakehouse.ops.cost
+/home/kkk/tbd/tbd-lakehouse-stud/.venv/lib/python3.12/site-packages/snowflake/connector/connection/_connection.py:135: FutureWarning: enable_server_session_keep_alive_auto_detection was not set and defaults to True. In a future version, the default will change to None. Please provide an explicit value: True = check for running async queries before logout (queries are preserved); False/None = always send logout on close (async queries may be terminated by server). Logout behavior can also be overridden with server_session_keep_alive. See the connection parameter docs for more info.
+  options = self.config.to_proto_options(
+Snowflake credits used (last 31 days): 0.87 of 12 credits (7%, ~$3.38 at $3.90/credit)
+  warehouses: 0.85   serverless: 0.02
+    WAREHOUSE_METERING           0.847
+    EXTERNAL_GOVERNANCE          0.014
+    TABLE_OPTIMIZATION           0.002
+    COPY_FILES                   0.001
+    SERVERLESS_TASK              0.001
+    OPEN_CATALOG                 0.000
+    SNOWPIPE_STREAMING           0.000
+    PIPE                         0.000
+    AUTO_CLUSTERING              0.000
+Note: ACCOUNT_USAGE lags by up to ~3 h, so the latest usage may not show yet.
+[
+  [
+    {
+      "status"  :   "Statement executed successfully."
+    }
+  ]| status                           |
+|----------------------------------|
+| Statement executed successfully. |
+| status                           |
+|----------------------------------|
+| Statement executed successfully. |
+| WAREHOUSE_NAME      | CREDITS | COMPUTE |
+|---------------------+---------+---------|
+| WH_TRANSFORM        | 0.671   | 0.648   |
+| WH_QUERY            | 0.406   | 0.374   |
+| CLOUD_SERVICES_ONLY | 0.000   | 0.000   |
+| COMPUTE_WH          | 0.000   | 0.000   |
+| WAREHOUSE_NAME                                                          | ZAPYTAN | MIN_WYKONANIA |
+|-------------------------------------------------------------------------+---------+---------------|
+| WH_QUERY                                                                | 2459    | 4.1           |
+| COMPUTE_WH                                                              | 269     | 0.1           |
+| COMPUTE_SERVICE_WH_SNOWFLAKEDB_UPGRADE_POOL_STANDARD_GEN2_XLARGE_0      | 12      | 0.0           |
+| COMPUTE_SERVICE_WH_USER_TASKS_POOL_STANDARD_GEN2_XSMALL_0               | 10      | 0.1           |
+| COMPUTE_SERVICE_WH_IRC_SCAN_MATERIALIZATION_POOL_STANDARD_GEN2_XSMALL_0 | 35      | 0.7           |
+| WH_TRANSFORM                                                            | 692     | 3.4           |
+| COMPUTE_SERVICE_WH_USER_TASKS_POOL_STANDARD_GEN2_MEDIUM_0               | 2463    | 42.1          |
+| START_TIME                | WAREHOUSE_NAME | CREDITS |
+| 2026-11-07 13:09:21+01:00 | WH_TRANSFORM   | 0.253   |
+| 2026-11-07 14:09:21+01:00 | WH_TRANSFORM   | 0.419   |
+| RODZAJ         | ZAPYTAN | SEK_WYKONANIA |
+| dynamic tables | 81      | 68            |
+| dbt / inne     | 611     | 137           |

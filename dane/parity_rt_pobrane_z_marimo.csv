@@ -1,0 +1,16 @@
+SHIPPING_COUNTRY,STATUS,ORDER_COUNT,REVENUE
+DE,cancelled,47.0,20042.14
+DE,delivered,393.0,177411.4
+DE,paid,9.0,2312.13
+DE,placed,3.0,1189.16
+DE,shipped,32.0,13670.1
+NL,cancelled,49.0,21203.57
+NL,delivered,358.0,146999.28
+NL,paid,11.0,4431.28
+NL,placed,6.0,3019.41
+NL,shipped,16.0,8144.43
+PL,cancelled,38.0,15520.36
+PL,delivered,328.0,137625.26
+PL,paid,12.0,5196.79
+PL,placed,6.0,1646.0
+PL,shipped,23.0,10404.77

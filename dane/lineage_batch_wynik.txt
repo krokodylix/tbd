@@ -1,0 +1,67 @@
+ALTER SESSION SET TIMEZONE = 'Europe/Warsaw';
++----------------------------------+
+| status                           |
+|----------------------------------|
+| Statement executed successfully. |
++----------------------------------+
+SELECT customer_id, updated_at, _file, _ingested_at, country FROM LAKEHOUSE.BRONZE.CUSTOMERS_RAW WHERE customer_id = 'C001701' ORDER BY updated_at;
++-------------------------------------------------------------------------------------------------------------------------------------+
+| CUSTOMER_ID | UPDATED_AT                 | _FILE                                       | _INGESTED_AT                     | COUNTRY |
+|-------------+----------------------------+---------------------------------------------+----------------------------------+---------|
+| C001701     | 2026-11-07 12:42:44.322423 | customers/customers-20261107T124244-0.json  | 2026-11-07 13:47:03.985400+01:00 | DE      |
+| C001701     | 2026-11-07 13:38:09.396439 | customers/customers-20261107T133809-15.json | 2026-11-07 14:39:56.898888+01:00 | DE      |
+| C001701     | 2026-11-07 13:55:31.372013 | customers/customers-20261107T135531-18.json | 2026-11-07 14:59:33.715801+01:00 | PL      |
++-------------------------------------------------------------------------------------------------------------------------------------+
+SELECT file_name, pipe_received_time, last_load_time, row_count, status
+FROM TABLE(LAKEHOUSE.INFORMATION_SCHEMA.COPY_HISTORY(TABLE_NAME => 'LAKEHOUSE.BRONZE.CUSTOMERS_RAW', START_TIME => DATEADD(hour, -3, CURRENT_TIMESTAMP())))
+WHERE file_name IN (SELECT SPLIT_PART(_file, '/', 2) FROM LAKEHOUSE.BRONZE.CUSTOMERS_RAW WHERE customer_id = 'C001701') ORDER BY last_load_time;
++------------------------------------------------------------------------------------------------------------------------------+
+| FILE_NAME                         | PIPE_RECEIVED_TIME               | LAST_LOAD_TIME                   | ROW_COUNT | STATUS |
+|-----------------------------------+----------------------------------+----------------------------------+-----------+--------|
+| customers-20261107T124244-0.json  | 2026-11-07 13:47:02.122000+01:00 | 2026-11-07 13:47:21.110000+01:00 | 2000      | Loaded |
+| customers-20261107T133809-15.json | 2026-11-07 14:39:56.626000+01:00 | 2026-11-07 14:40:13.017000+01:00 | 20        | Loaded |
+| customers-20261107T135531-18.json | 2026-11-07 14:58:56.819000+01:00 | 2026-11-07 14:59:49.266000+01:00 | 20        | Loaded |
++------------------------------------------------------------------------------------------------------------------------------+
+SELECT customer_id, valid_from, valid_to, is_current, country FROM LAKEHOUSE.SILVER.CUSTOMERS_SCD2 WHERE customer_id = 'C001701' ORDER BY valid_from;
++----------------------------------------------------------------------------------------------+
+| CUSTOMER_ID | VALID_FROM                 | VALID_TO                   | IS_CURRENT | COUNTRY |
+|-------------+----------------------------+----------------------------+------------+---------|
+| C001701     | 2026-11-07 12:42:44.322423 | 2026-11-07 13:38:09.396439 | False      | DE      |
+| C001701     | 2026-11-07 13:38:09.396439 | 2026-11-07 13:55:31.372013 | False      | DE      |
+| C001701     | 2026-11-07 13:55:31.372013 | None                       | True       | PL      |
++----------------------------------------------------------------------------------------------+
+SELECT customer_id, updated_at, city, country FROM LAKEHOUSE.SILVER.CUSTOMERS_CURRENT WHERE customer_id = 'C001701';
++-------------------------------------------------------------+
+| CUSTOMER_ID | UPDATED_AT                 | CITY   | COUNTRY |
+|-------------+----------------------------+--------+---------|
+| C001701     | 2026-11-07 13:55:31.372013 | Kraków | PL      |
++-------------------------------------------------------------+
+SELECT customer_key, country, order_count, ltv, first_order_at, last_order_at FROM LAKEHOUSE.GOLD.CUSTOMER_LTV WHERE customer_key = SHA2('C001701' || 'tbd-2026', 256);
++-------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| CUSTOMER_KEY                                                     | COUNTRY | ORDER_COUNT | LTV    | FIRST_ORDER_AT             | LAST_ORDER_AT              |
+|------------------------------------------------------------------+---------+-------------+--------+----------------------------+----------------------------|
+| e5ece20bf178e7dd3ca637baafb223aae60e71c19e45a944d20500f24862b649 | PL      | 1           | 829.14 | 2026-11-07 13:10:15.375338 | 2026-11-07 13:10:15.375338 |
++-------------------------------------------------------------------------------------------------------------------------------------------------------------+
+SELECT name, state, scheduled_time, query_start_time, completed_time, DATEDIFF('second', query_start_time, completed_time) AS sekundy
+FROM TABLE(LAKEHOUSE.INFORMATION_SCHEMA.TASK_HISTORY(TASK_NAME => 'RUN_DBT', SCHEDULED_TIME_RANGE_START => DATEADD(hour, -3, CURRENT_TIMESTAMP()))) ORDER BY scheduled_time;
++----------------------------------------------------------------------------------------------------------------------------------------+
+| NAME    | STATE     | SCHEDULED_TIME                   | QUERY_START_TIME                 | COMPLETED_TIME                   | SEKUNDY |
+|---------+-----------+----------------------------------+----------------------------------+----------------------------------+---------|
+| RUN_DBT | SUCCEEDED | 2026-11-07 13:57:22.860000+01:00 | 2026-11-07 13:57:23.402000+01:00 | 2026-11-07 13:57:47.274000+01:00 | 24      |
+| RUN_DBT | SUCCEEDED | 2026-11-07 14:12:22.860000+01:00 | 2026-11-07 14:12:23.956000+01:00 | 2026-11-07 14:12:46.690000+01:00 | 23      |
+| RUN_DBT | SUCCEEDED | 2026-11-07 14:27:22.860000+01:00 | 2026-11-07 14:27:23.499000+01:00 | 2026-11-07 14:27:46.627000+01:00 | 23      |
+| RUN_DBT | SUCCEEDED | 2026-11-07 15:03:57.842000+01:00 | 2026-11-07 15:03:59.362000+01:00 | 2026-11-07 15:04:22.668000+01:00 | 23      |
+| RUN_DBT | SCHEDULED | 2026-11-07 15:20:32.389000+01:00 | None                             | None                             | None    |
++----------------------------------------------------------------------------------------------------------------------------------------+
+SELECT COUNT(*) AS pliki, ROUND(AVG(DATEDIFF('second', pipe_received_time, last_load_time))) AS sr_s, MAX(DATEDIFF('second', pipe_received_time, last_load_time)) AS max_s
+FROM TABLE(LAKEHOUSE.INFORMATION_SCHEMA.COPY_HISTORY(TABLE_NAME => 'LAKEHOUSE.BRONZE.CUSTOMERS_RAW', START_TIME => DATEADD(hour, -3, CURRENT_TIMESTAMP())));
++----------------------+
+| PLIKI | SR_S | MAX_S |
+|-------+------+-------|
+| 21    | 25   | 53    |
++----------------------+
+    626785  2026-11-07T12:42:47Z  gs://tbd-2026z-studz5-data-landing/customers/customers-20261107T124244-0.json
+      6385  2026-11-07T13:38:09Z  gs://tbd-2026z-studz5-data-landing/customers/customers-20261107T133809-15.json
+      6174  2026-11-07T13:55:31Z  gs://tbd-2026z-studz5-data-landing/customers/customers-20261107T135531-18.json
+|-------+-----------------------+-------+-------+---------------------------|
+| 22    | 100                   | 1     | 258   | 123                       |
