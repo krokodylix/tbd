@@ -32,9 +32,8 @@ oraz `gcloud storage ls`.
 
 **Ważna obserwacja:** zmiana z pliku klientów **nie dociera do `GOLD.CUSTOMER_LTV`**.
 `GET_LINEAGE('LAKEHOUSE.GOLD.CUSTOMER_LTV', …)` zwraca jedno źródło, `BRONZE.ORDERS_EVENTS` (ścieżka streamingowa).
-`country` w tej tabeli to `shipping_country` z zamówień, a z danymi klienta łączy ją tylko `customer_key`, czyli skrót
-`customer_id`. `C001701` ma tam klucz `e5ece20b…b649`, 1 zamówienie i LTV 829,14. Jedyna tabela gold zbudowana
-w całości z plików batch to `GOLD.RETURN_RATES` (`RETURNS_RAW` → `RETURNS` i `PRODUCTS_RAW` → `PRODUCTS` → `RETURN_RATES`).
+`country` w tej tabeli to `shipping_country` z zamówień. Skrót `customer_id` umożliwia odszukanie wiersza LTV dla
+`C001701` (klucz `e5ece20b…b649`, 1 zamówienie, LTV 829,14).
 
 ```mermaid
 flowchart LR
@@ -51,16 +50,12 @@ flowchart LR
     K["task RUN_DBT co 15 min<br/>(DCM) → dbt build"]
     S2[("SILVER.CUSTOMERS_SCD2<br/>dbt")]
     SC[("SILVER.CUSTOMERS_CURRENT<br/>dbt + RAP")]
-    OE[("BRONZE.ORDERS_EVENTS<br/>ścieżka streaming")]
-    LTV[("GOLD.CUSTOMER_LTV<br/>dbt, bez PII")]
-    RR[("GOLD.RETURN_RATES<br/>dbt")]
-    RRAW[("BRONZE.RETURNS_RAW / PRODUCTS_RAW")]
   end
-  G -->|upload NDJSON| B -->|OBJECT_FINALIZE| T -->|NI_LANDING| P -->|COPY INTO| BR
-  BR --> K --> S2 --> SC
-  OE -->|latest_orders| LTV
-  SC -. "tylko klucz sha2(customer_id)" .- LTV
-  B -->|returns/, products/| RRAW --> RR
+  G -->|upload NDJSON| B
+  B -. OBJECT_FINALIZE .-> T
+  T -. NI_LANDING .-> P
+  B --> P -->|COPY INTO| BR --> S2 --> SC
+  K -.-> S2
 ```
 
 **Lineage w Snowsight** (Catalog → `SILVER.CUSTOMERS_CURRENT` → Lineage): BRONZE.CUSTOMERS_RAW → SILVER.CUSTOMERS_SCD2 → SILVER.CUSTOMERS_CURRENT.
