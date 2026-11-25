@@ -63,8 +63,7 @@ Snowflake widzi tylko własne obiekty, dlatego kroki 1–4 (generator, GCS, Pub/
 
 ![Lineage CUSTOMERS_CURRENT w Snowsight](zrzuty/02_lineage_customers_current.png)
 
-**Krok 2, poza Snowflake:** pliki NDJSON z generatora w buckecie landing. Pierwszy zrzut to pełna pula 2000 klientów (626,8 KB),
-kolejne to zmiany ok. 6 KB co 3–5 min.
+**Krok 2, poza Snowflake:** pliki NDJSON z generatora w buckecie landing.
 
 ![Pliki customers w buckecie landing](zrzuty/11_gcs_landing_customers.png)
 
@@ -87,14 +86,8 @@ Zamówienie (NL, 208,82 EUR) przeszło przez cykl `placed → paid → shipped �
 | 6 | `SILVER.ORDERS_LATEST` (dynamic Iceberg table, właściciel `PIPELINE_ADMIN`, `WH_TRANSFORM`) | deduplikacja po `event_id`, potem ostatni status wg `event_ts` | Terraform: `snowflake/dynamic_tables.tf` (`snowflake_execute.dynamic_table`, provider `snowflake.pipeline`) | `TARGET_LAG = 5 minutes`, odświeżenie `FULL`. Odświeżenie z `data_timestamp` 15:08:42 (15:08:46–15:08:49) pokazało `delivered`: **1 min 48 s** po publikacji. W zapytaniu wykonanym przed tym odświeżeniem silver pokazywał jeszcze `shipped` | **Iceberg** (dynamic) | Snowflake; Spark (zamaskowane); DuckDB odmowa |
 | 7 | `GOLD.ORDERS_BY_COUNTRY_STATUS_RT` (dynamic Iceberg table) | `GROUP BY shipping_country, status` → wiersz `NL / delivered` (193 zamówienia, 77 150,84) | Terraform: `snowflake/dynamic_tables.tf` (`snowflake_execute.dynamic_table_gold`) | odświeżenie 15:08:49–15:08:50, czyli **ok. 1 min 49 s od publikacji** | **Iceberg** (dynamic) | Snowflake, Spark **i DuckDB** (brak PII) |
 
-Statystyki dynamic tables z 2 h: `ORDERS_LATEST` miał 30 odświeżeń trwających średnio 2 s,
-a `ORDERS_BY_COUNTRY_STATUS_RT` 26 odświeżeń trwających średnio 1 s. Scheduler odświeża częściej niż raz na 5 min, żeby
-nie przekroczyć docelowego opóźnienia dla całego łańcucha silver → gold.
-
 Te same zdarzenia czyta też dbt (`GOLD.CUSTOMER_LTV`, `DAILY_SALES_BY_CATEGORY`, `RETURN_RATES` przez makro
 `latest_orders()`), ale w trybie batch, co 15 minut.
-Przykład: klient tego zamówienia (`C000595`) pojawił się w `GOLD.CUSTOMER_LTV` (klucz `8d3a47dc…604a`, NL, 1 zamówienie,
-LTV 208,82) dopiero po przebiegu dbt 15:20:33–15:20:57, czyli **ok. 14 min** po zdarzeniu `delivered`. Dynamic table potrzebowała na to samo 1 min 49 s.
 
 ```mermaid
 flowchart LR
@@ -123,15 +116,11 @@ GOLD.ORDERS_BY_COUNTRY_STATUS_RT. Kroki 1–3 (generator, Pub/Sub, bridge) są p
 
 ![Lineage ORDERS_BY_COUNTRY_STATUS_RT w Snowsight](zrzuty/01_lineage_orders_rt.png)
 
-**Krok 3, poza Snowflake:** subskrypcja `orders-events-bridge`. Wiek najstarszej niepotwierdzonej wiadomości to zwykle
-ok. 0,1 min (bridge nadąża). Piki ok. 14:40 i 16:00 to przerwy (`mise run stop`, restart maszyny), po których bridge
-odebrał zaległe wiadomości. Pub/Sub przechowuje je 7 dni, więc nic nie zginęło.
+**Krok 3, poza Snowflake:** najstarsza niepotwierdzona wiadomość w `orders-events-bridge` miała zwykle ok. 0,1 min.
 
 ![Metryki subskrypcji orders-events-bridge](zrzuty/13a_pubsub_orders_events_bridge.png)
 
-**Krok 6:** historia odświeżeń `SILVER.ORDERS_LATEST`: **100% czasu w docelowym opóźnieniu**, target lag 5 min, faktyczne opóźnienie
-ok. 3 min 15 s, odświeżenie co ok. 3 min 12 s, każde 1,3–3,2 s, tryb `Full`, `WH_TRANSFORM`. Snowflake podpowiada, że tryb
-`AUTO` wybrał `FULL`, bo zapytanie z podwójnym `QUALIFY ROW_NUMBER()` jest za złożone na odświeżanie przyrostowe.
+**Krok 6:** `SILVER.ORDERS_LATEST` odświeżała się w trybie `FULL` co ok. 3 min 12 s przy `TARGET_LAG = 5 minutes`.
 
 ![Historia odświeżeń ORDERS_LATEST](zrzuty/08b_dt_orders_latest_refresh_history.png)
 
@@ -167,14 +156,11 @@ Polityka wykonuje się **przy odczycie** (w Snowflake w każdym zapytaniu, a dla
 `CURRENT_ROLE()`. `PIPELINE_ADMIN` (właściciel dynamic tables i modeli dbt) jest zwolniony z maskowania,
 więc tabele pochodne przechowują surowe wartości. Na `CUSTOMERS_CURRENT` działa też row access policy `RAP_SUPPORT_COUNTRY`.
 Pliki Parquet w buckecie **nie są** maskowane, więc ochronę na tym poziomie zapewnia tylko IAM bucketu.
-W buckecie jest też katalog `iceberg/LAKEHOUSE/`, w którym Horizon Scan Plan zapisuje dla Sparka przefiltrowane i zamaskowane
-zbiory danych (przechowywane do 24 h). Obok katalogów warstw widać też `_dbt/` (tabele z dbt).
 
 ![Katalogi w iceberg/](zrzuty/12a_gcs_lakehouse_iceberg.png)
 
 **`ip_address` (streaming), `SILVER.ORDERS_LATEST`:** tagi `PII_TYPE` (`IP`, `CARD`, `ADDRESS`) i polityka `MP_PII_STRING` są
 na kolumnach, chociaż nikt ich na tej tabeli nie ustawiał: przyszły przez propagację z `BRONZE.ORDERS_EVENTS`.
-`SHIPPING_COUNTRY` nie ma tagu, bo jest kluczem row access.
 
 ![Tagi w ORDERS_LATEST (nagłówek)](zrzuty/03b_tagi_orders_latest_naglowek.png)
 
@@ -190,7 +176,7 @@ na kolumnach, chociaż nikt ich na tej tabeli nie ustawiał: przyszły przez pro
 | | Batch (pliki → Snowpipe → dbt) | Streaming (Pub/Sub → Snowpipe Streaming → dynamic tables) |
 |---|---|---|
 | **Opóźnienie (zmierzone)** | Snowpipe: średnio 123 s od zapisu pliku do bronze (maks. ok. 4,5 min). dbt: czekanie na task, 0–15 min. Od pliku do silver **ok. 9 min** w naszym pomiarze, a w najgorszym razie ok. 17 min | od publikacji do gold **ok. 1 min 49 s**. Górna granica to docelowe opóźnienie 5 min na tabelę w łańcuchu |
-| **Koszt** | Snowpipe (auto-ingest) ok. 0 kredytów (`COPY_FILES` 0,001, `PIPE` 0,000). Task dbt to 23 s pracy `WH_TRANSFORM` co 15 min, a każde wybudzenie warehouse'u to minimum 60 s rozliczenia | Snowpipe Streaming ok. 0 kredytów (`SNOWPIPE_STREAMING` 0,000). Dynamic tables budzą `WH_TRANSFORM` co kilka minut: przy lagu 5 min warehouse pracuje prawie bez przerwy (`WH_TRANSFORM` ok. 0,42 kredytu/h razem z dbt; na rys. 6 widać odświeżenie co ok. 3 min, czyli ok. 450 wybudzeń na dobę, a lag 1 min to ok. 24 kredyty/dobę). Bridge działa na laptopie |
+| **Koszt** | Snowpipe (auto-ingest) ok. 0 kredytów (`COPY_FILES` 0,001, `PIPE` 0,000). Task dbt trwał ok. 23 s i był zaplanowany co 15 min na `WH_TRANSFORM`. | Snowpipe Streaming ok. 0 kredytów (`SNOWPIPE_STREAMING` 0,000). Dynamic tables odświeżają się co kilka minut na `WH_TRANSFORM`, który łącznie z dbt zużywał ok. 0,42 kredytu/h. |
 | **Całość** | w czasie całego labu (ok. 3,5 h przepływu danych) zużyliśmy **2,77 kredytu z 12 (23%, ok. $10,80)**: `WH_TRANSFORM` (dynamic tables + dbt) **1,55**, `WH_QUERY` (testy, lab, zapytania) 1,04, `COMPUTE_WH` (Snowsight podczas robienia zrzutów) 0,44, serverless 0,04 (`EXTERNAL_GOVERNANCE`, czyli Horizon Scan Plan, 0,030; Snowpipe i Snowpipe Streaming ok. 0) | |
 | **Gdzie są usuwane duplikaty** | `SILVER.CUSTOMERS_SCD2`: `QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_id, updated_at ORDER BY _ingested_at DESC) = 1`, czyli ponownie wysłany plik nie tworzy nowej wersji. Snowpipe sam pomija pliki już załadowane (metadane ładowania). `PRODUCTS` i `RETURNS` deduplikują po kluczu | Bronze przyjmuje duplikaty (at-least-once: bridge potwierdza po commicie, więc po awarii albo `stop`/`start` komunikaty wracają). Zmierzyliśmy **28 duplikatów `event_id`** w `BRONZE.CLICKSTREAM_EVENTS` (8641 wierszy) i 0 w `ORDERS_EVENTS`. Usuwa je dopiero silver: `ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY _ingested_at) = 1` w `ORDERS_LATEST` i `CLICKSTREAM`, a ostatni status wybiera `event_ts`, nie kolejność przybycia |
 | **Kolejność zdarzeń** | `updated_at` ze źródła (test jednostkowy dbt `unit_test_customers_scd2_out_of_order`) | `event_ts` ze źródła; przy remisie decyduje ranking statusu |
