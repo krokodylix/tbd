@@ -32,8 +32,8 @@ oraz `gcloud storage ls`.
 
 **Ważna obserwacja:** zmiana z pliku klientów **nie dociera do `GOLD.CUSTOMER_LTV`**.
 `GET_LINEAGE('LAKEHOUSE.GOLD.CUSTOMER_LTV', …)` zwraca jedno źródło, `BRONZE.ORDERS_EVENTS` (ścieżka streamingowa).
-`country` w tej tabeli to `shipping_country` z zamówień. Skrót `customer_id` umożliwia odszukanie wiersza LTV dla
-`C001701` (klucz `e5ece20b…b649`, 1 zamówienie, LTV 829,14).
+`country` w tej tabeli to `shipping_country` z zamówień, a z danymi klienta łączy ją tylko `customer_key`, czyli skrót
+`customer_id`. `C001701` ma tam klucz `e5ece20b…b649`, 1 zamówienie i LTV 829,14.
 
 ```mermaid
 flowchart LR
