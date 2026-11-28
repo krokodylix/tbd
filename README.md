@@ -1,7 +1,7 @@
 # Sprawozdanie: TBD Lakehouse (GCP + Snowflake), zespół z5
 
 Laboratorium z przedmiotu *Techniki i technologie Big Data*, repozytorium `tbd-lakehouse-stud`.
-Zakres: kroki 1–10 z README. Punktu 11 (emulator floci) nie realizujemy.
+Zakres: kroki 1–11 z README (punkt 11, emulator floci: [zadanie3_floci.md](zadanie3_floci.md)).
 
 | | |
 |---|---|
@@ -25,6 +25,7 @@ Zakres: kroki 1–10 z README. Punktu 11 (emulator floci) nie realizujemy.
 10. [Kryteria sukcesu](#10-kryteria-sukcesu)
 11. [Zrzuty ekranu](#11-zrzuty-ekranu)
 12. [Zniszczenie środowiska](#12-zniszczenie-środowiska-krok-10)
+13. [Punkt 11: emulator floci](zadanie3_floci.md)
 
 Zawartość katalogu:
 
@@ -33,13 +34,15 @@ Zawartość katalogu:
 | `README.md` | to sprawozdanie |
 | `zadanie1_lineage.md` | raport lineage (zadanie 1) |
 | `zadanie2_masking.md` | rola MARKETING i maskowanie (zadanie 2) |
+| `zadanie3_floci.md` | lokalny emulator chmury floci (punkt 11) |
+| `floci/` | `compose.yml`, `main.tf` (bucket S3), `env.sh` do punktu 11 |
 | `zadanie2/` | diff zmian w Terraform, kopia notatnika `03_masking_z5.py`, wynik wykonania notatnika |
 | `notatnik/03_masking_z5.html` | notatnik wyeksportowany do HTML (headless `marimo export html`) |
 | `dane/` | zapytania SQL do lineage, tagów i kosztów oraz ich wyniki |
 | `zrzuty/` | zrzuty ekranu z Snowsight, labu (marimo) i GCP Console (spis w sekcji 11) |
 | `logi/` | logi każdego kroku (`mise run …`, Terraform, testy, generatory, bridge) |
-| `pdf/` | PDF-y do oddania: `z5-lineage.pdf`, `z5-masking.pdf` |
-| `.build/` | HTML pośredni i skrypty generujące PDF-y (`md2html.py`, `nb2html.py`, `topdf.sh`) |
+| `pdf/` | PDF-y do oddania: `z5-lineage.pdf`, `z5-masking.pdf`, `z5-floci.pdf` |
+| `.build/` | generowanie PDF-ów: `topdf.sh [all\|lineage\|floci]` → `md2pdf.py` (Markdown → HTML z marked + mermaid → headless Firefox, A4 poziomo). HTML pośredni w `.build/html/` |
 | `poswiadczenia.md` | checklista poświadczeń. **Zawiera ID konta rozliczeniowego, nie publikować.** |
 
 ## 1. Architektura
@@ -227,7 +230,7 @@ działało jeszcze ok. 1,5 h. Po każdej sesji uruchamialiśmy `mise run stop`. 
 - [x] `mise run test`: 7 × PASS.
 - [x] PDF-y gotowe: `pdf/z5-lineage.pdf` (ok. 4 strony A4 poziomo + załącznik ze zrzutami) i `pdf/z5-masking.pdf` (wykonany notatnik `03_masking_z5`). **Do wgrania na platformę kursu.**
 - [x] Zniszczenie (`mise run destroy`) i `mise run verify-destroyed` → *All clean* (sekcja 12).
-- [—] floci (punkt 11): poza zakresem.
+- [ ] floci (punkt 11): [zadanie3_floci.md](zadanie3_floci.md), do wgrania jako `pdf/z5-floci.pdf`.
 
 ## 11. Zrzuty ekranu
 
@@ -250,6 +253,7 @@ Zrzuty są w katalogu `zrzuty/` i wstawione w odpowiednie miejsca raportów. Zro
 | `12a_gcs_lakehouse_iceberg.png`, `12b_…_orders_events_data.png` | katalogi Iceberg w GCS, pliki Parquet + `metadata/` | zadanie 1, format |
 | `13a`, `13b_pubsub_orders_events_bridge*.png` | metryki subskrypcji Pub/Sub czytanej przez bridge | zadanie 1, krok poza Snowflake |
 | `14_gcp_budzet.png` | budżet GCP $50, alerty 50/75/90/100% | sekcja 8 |
+| `15_floci_bucket.png` | konsola floci, zakładka Storage z bucketem `tbd-2026z-z5-floci` | punkt 11 |
 
 
 ## 12. Zniszczenie środowiska (krok 10)
