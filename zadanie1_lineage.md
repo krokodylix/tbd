@@ -8,7 +8,7 @@ oraz `gcloud storage ls`.
 > Uwaga o czasach: `updated_at`/`event_ts` i nazwy plików generatora są w **UTC** (typ `TIMESTAMP_NTZ`),
 > a czasy Snowflake (`_INGESTED_AT`, historia pipe'ów i tasków) przeliczyliśmy na CET. Różnica wynosi +1 h.
 
-## 1. Ścieżka batch: zmiana klienta `C001701` → `SILVER.CUSTOMERS_CURRENT` → gold
+## 1. Ścieżka batch: zmiana klienta `C001701` → `SILVER.CUSTOMERS_CURRENT`
 
 Śledzony rekord: klient `C001701` ma w plikach 3 wersje. W wersji 2 i 3 zmienia kraj z `DE` na `PL`
 (Kraków).
@@ -24,7 +24,6 @@ oraz `gcloud storage ls`.
 | 7 | task `OPS.RUN_DBT` na `WH_TRANSFORM` | `EXECUTE DBT PROJECT LAKEHOUSE.OPS.LAKEHOUSE_DBT ARGS='build …'` | **DCM**: `dcm/sources/definitions/dbt_task.sql`, projekt dbt wdrażany przez `mise run dbt:deploy` z `dbt/` | harmonogram **co 15 min**, przebieg trwa **23–24 s** | – | – |
 | 8 | `SILVER.CUSTOMERS_SCD2` | SCD2: `valid_from`/`valid_to`/`is_current` wg `updated_at` ze źródła; deduplikacja `(customer_id, updated_at)` | **dbt**: `dbt/models/silver/customers_scd2.sql`, tagi przez post-hook `apply_pii_tags` z `_silver.yml` | w tym samym przebiegu dbt | **Iceberg** (`_dbt/SILVER/customers_scd2…`) | Snowflake; Spark (zamaskowane); DuckDB odmowa |
 | 9 | `SILVER.CUSTOMERS_CURRENT` | `WHERE is_current` → `C001701 / PL / Kraków` | **dbt**: `dbt/models/silver/customers_current.sql`, post-hooki `apply_pii_tags` i `attach_row_access('country')` | w tym samym przebiegu dbt | **Iceberg** | Snowflake; Spark (maskowanie + row access przez Scan Plan); DuckDB odmowa |
-| 10 | `GOLD.CUSTOMER_LTV` | `customer_key = SHA2(customer_id \|\| 'tbd-2026')`, LTV z dostarczonych zamówień | **dbt**: `dbt/models/gold/customer_ltv.sql` + makro `latest_orders()` (`dbt/macros/order_status.sql`) | w tym samym przebiegu dbt | **Iceberg** | Snowflake, Spark **i DuckDB** (brak PII) |
 
 **Wersja 3 tego samego klienta** (powrót do PL): plik w GCS 14:55:31 → powiadomienie odebrane 14:58:56 → załadowany
 14:59:49 → przebieg dbt 15:03:59–15:04:22 → `CUSTOMERS_CURRENT` pokazuje `PL`. Od zapisu pliku do silver minęło
