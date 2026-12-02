@@ -1,7 +1,8 @@
 # Sprawozdanie: TBD Lakehouse (GCP + Snowflake), zespół z5
 
-Laboratorium z przedmiotu *Techniki i technologie Big Data*, repozytorium `tbd-lakehouse-stud`.
-Zakres: kroki 1–10 z README. Punktu 11 (emulator floci) nie realizujemy.
+Projekt z przedmiotu *Techniki i technologie Big Data* według polecenia z `tbd-lakehouse-stud`.
+Obejmuje wdrożenie i weryfikację lakehouse'u w GCP i Snowflake, raport lineage, maskowanie dla roli `MARKETING`
+oraz osobne ćwiczenie z lokalnym emulatorem AWS floci z punktu 11.
 
 | | |
 |---|---|
@@ -9,7 +10,7 @@ Zakres: kroki 1–10 z README. Punktu 11 (emulator floci) nie realizujemy.
 | Projekty GCP | `tbd-2026z-studz5-mgmt` (stan Terraform, budżet), `tbd-2026z-studz5-data` (dane) |
 | Region | GCP `europe-west4`, Snowflake `GCP_EUROPE_WEST4` |
 | Konto Snowflake | `EHQCVVE-UY74368`, Enterprise, trial |
-| Data | 2026-11-07 |
+| Data uruchomienia | 2026-11-07 |
 
 ## Spis treści
 
@@ -18,29 +19,24 @@ Zakres: kroki 1–10 z README. Punktu 11 (emulator floci) nie realizujemy.
 3. [Przebieg: budowa infrastruktury](#3-przebieg-budowa-infrastruktury-mise-run-up)
 4. [Uruchomienie przepływu danych](#4-uruchomienie-przepływu-danych)
 5. [Testy](#5-testy-mise-run-test)
-6. [Zadanie 1: lineage](zadanie1_lineage.md)
-7. [Zadanie 2: rola MARKETING i maskowanie](zadanie2_masking.md)
+6. [Zadanie 1: lineage](#6-zadanie-1-lineage)
+7. [Zadanie 2: rola MARKETING](#7-zadanie-2-rola-marketing)
 8. [Koszty](#8-koszty)
 9. [Problemy i ich rozwiązania](#9-problemy-i-ich-rozwiązania)
 10. [Kryteria sukcesu](#10-kryteria-sukcesu)
 11. [Zrzuty ekranu](#11-zrzuty-ekranu)
 12. [Zniszczenie środowiska](#12-zniszczenie-środowiska-krok-10)
+13. [Zadanie 3: floci](#13-zadanie-3-z-emulatorem-floci)
 
 Zawartość katalogu:
 
 | Ścieżka | Co zawiera |
 |---|---|
-| `README.md` | to sprawozdanie |
-| `zadanie1_lineage.md` | raport lineage (zadanie 1) |
-| `zadanie2_masking.md` | rola MARKETING i maskowanie (zadanie 2) |
 | `zadanie2/` | diff zmian w Terraform, kopia notatnika `03_masking_z5.py`, wynik wykonania notatnika |
 | `notatnik/03_masking_z5.html` | notatnik wyeksportowany do HTML (headless `marimo export html`) |
 | `dane/` | zapytania SQL do lineage, tagów i kosztów oraz ich wyniki |
 | `zrzuty/` | zrzuty ekranu z Snowsight, labu (marimo) i GCP Console (spis w sekcji 11) |
-| `logi/` | logi każdego kroku (`mise run …`, Terraform, testy, generatory, bridge) |
-| `pdf/` | PDF-y do oddania: `z5-lineage.pdf`, `z5-masking.pdf` |
-| `.build/` | HTML pośredni i skrypty generujące PDF-y (`md2html.py`, `nb2html.py`, `topdf.sh`) |
-| `poswiadczenia.md` | checklista poświadczeń. **Zawiera ID konta rozliczeniowego, nie publikować.** |
+| `pdf/` | PDF-y do oddania |
 
 ## 1. Architektura
 
@@ -54,7 +50,8 @@ flowchart LR
   end
   subgraph G["GCP europe-west4"]
     LAND[("GCS landing")]
-    PS{{"Pub/Sub<br/>orders / clickstream / landing-notifications"}}
+    NOTIFY{{"Pub/Sub<br/>landing-notifications"}}
+    PS{{"Pub/Sub<br/>orders / clickstream"}}
     LH[("GCS lakehouse<br/>pliki Iceberg (Parquet)")]
   end
   subgraph S["Snowflake GCP_EUROPE_WEST4"]
@@ -67,7 +64,9 @@ flowchart LR
     HZ["Horizon<br/>Iceberg REST + Scan Plan"]
     GOV["GOVERNANCE<br/>tag PII_TYPE, maskowanie, RAP"]
   end
-  GB --> LAND --> PS --> PIPE --> BRZ
+  GB --> LAND --> PIPE --> BRZ
+  LAND -. OBJECT_FINALIZE .-> NOTIFY
+  NOTIFY -. NI_LANDING .-> PIPE
   GS --> PS --> BR --> PSS --> BRZ
   BRZ --> DBT --> SG
   BRZ --> DT --> SG
@@ -108,19 +107,19 @@ Do tego Docker z `docker compose` i użytkownik w grupie `docker`.
 
 ## 3. Przebieg: budowa infrastruktury (`mise run up`)
 
-Kroki uruchamialiśmy pojedynczo, z `TBD_AUTO_APPROVE=1`, a plany Terraform są zapisane w logach.
+Kroki uruchamialiśmy pojedynczo z `TBD_AUTO_APPROVE=1`.
 
-| Krok | Wynik | Czas | Log |
-|---|---|---|---|
-| `mise run bootstrap` | 12 zasobów (projekt mgmt, 8 API, bucket stanu, kanał e-mail, budżet) | 3 min 53 s | `logi/01_bootstrap.log` |
-| `mise run gcp` | 17 zasobów (projekt data, 2 buckety, 3 topiki, 3 subskrypcje, powiadomienie GCS) | 4 min 23 s | `logi/02_gcp.log` |
-| `mise run snowflake` | 8 zasobów (pierwszy przebieg: `PIPELINE_ADMIN` + `WH_TRANSFORM`), potem 169 zasobów | – | `logi/03_snowflake.log` |
-| `mise run dbt:deploy` | projekt dbt `LAKEHOUSE.OPS.LAKEHOUSE_DBT` (16 plików) | 32 s | `logi/04_dbt_deploy.log` |
-| `mise run dcm` | 10 encji DCM (stage, format, 5 pipe'ów, task `RUN_DBT`) + odświeżenie pipe'ów | 72 s | `logi/05_dcm.log` |
+| Krok | Wynik | Czas |
+|---|---|---|
+| `mise run bootstrap` | 12 zasobów (projekt mgmt, 8 API, bucket stanu, kanał e-mail, budżet) | 3 min 53 s |
+| `mise run gcp` | 17 zasobów (projekt data, 2 buckety, 3 topiki, 3 subskrypcje, powiadomienie GCS) | 4 min 23 s |
+| `mise run snowflake` | 8 zasobów (pierwszy przebieg obejmował `PIPELINE_ADMIN` i `WH_TRANSFORM`), potem 169 zasobów | – |
+| `mise run dbt:deploy` | projekt dbt `LAKEHOUSE.OPS.LAKEHOUSE_DBT` (16 plików) | 32 s |
+| `mise run dcm` | 10 encji DCM (stage, format, 5 pipe'ów, task `RUN_DBT`) i odświeżenie pipe'ów | 72 s |
 
 ## 4. Uruchomienie przepływu danych
 
-W tle (logi `logi/10_*.log` – `13_*.log`): `mise run gen:batch`, `mise run gen:stream`, `mise run bridge`, `mise run lab`.
+W tle działały `mise run gen:batch`, `mise run gen:stream`, `mise run bridge` i `mise run lab`.
 Lab (marimo) działał pod `http://localhost:2718`.
 
 Stan po ok. 20 min przepływu:
@@ -139,7 +138,7 @@ Stan po ok. 20 min przepływu:
 
 ## 5. Testy (`mise run test`)
 
-Wynik po wdrożeniu zadania 2 (rola MARKETING), czyli z naszymi zmianami (`logi/30_test.log`):
+Podsumowanie testów z przebiegu po wdrożeniu roli `MARKETING`.
 
 ```
 == host checks (Terraform, GCP, Snowflake, pipelines) ==
@@ -170,7 +169,7 @@ w wąskim oknie, więc częściowo na siebie nachodzą, i dlatego liczby podajem
 
 ## 6. Zadanie 1: lineage
 
-Raport: **[zadanie1_lineage.md](zadanie1_lineage.md)**. Najważniejsze wyniki:
+Raport: [zadanie1_lineage.md](zadanie1_lineage.md) i [pdf/z5-lineage.pdf](pdf/z5-lineage.pdf).
 
 - **batch:** zmiana klienta `C001701` (DE → PL) przeszła z pliku w GCS do `SILVER.CUSTOMERS_CURRENT` w ok. 9 min
   (Snowpipe średnio 123 s, potem czekanie na task dbt co 15 min, przebieg 23 s).
@@ -184,7 +183,8 @@ Raport: **[zadanie1_lineage.md](zadanie1_lineage.md)**. Najważniejsze wyniki:
 
 ## 7. Zadanie 2: rola MARKETING
 
-Opis: **[zadanie2_masking.md](zadanie2_masking.md)**, notatnik `lab/notebooks/03_masking_z5.py`.
+Notatnik [zadanie2/03_masking_z5.py](zadanie2/03_masking_z5.py), wyniki w [pdf/z5-masking.pdf](pdf/z5-masking.pdf)
+
 Siedem funkcji maskujących (co drugi znak, pseudonim e-maila z domeną, cyfry → `#`, pierwszy i ostatni znak, dekada urodzenia,
 sieć /16, pełne ukrycie karty). Kontrola w Snowflake i w Sparku: **22/22 PASS**. MARKETING widzi wszystkie wiersze
 (2225 przy ostatnim uruchomieniu), SUPPORT tylko PL i NL (1512), DuckDB dalej dostaje odmowę, a `mise run test` daje 7 × PASS.
@@ -225,13 +225,13 @@ działało jeszcze ok. 1,5 h. Po każdej sesji uruchamialiśmy `mise run stop`. 
 - [x] Gold czytany ze Sparka **i** DuckDB w marimo, wyniki takie same jak w Snowflake (test 4 PASS, `dane/parity_01.md`, zrzut 05).
 - [x] Maskowanie per rola sprawdzone w Snowflake i w Sparku przez Horizon (testy 5 i 6 PASS, notatnik zadania 2).
 - [x] `mise run test`: 7 × PASS.
-- [x] PDF-y gotowe: `pdf/z5-lineage.pdf` (ok. 4 strony A4 poziomo + załącznik ze zrzutami) i `pdf/z5-masking.pdf` (wykonany notatnik `03_masking_z5`). **Do wgrania na platformę kursu.**
+- [x] Przygotowane trzy PDF-y do oddania.
 - [x] Zniszczenie (`mise run destroy`) i `mise run verify-destroyed` → *All clean* (sekcja 12).
-- [—] floci (punkt 11): poza zakresem.
+- [x] Lokalny bucket S3 pokazany w konsoli floci, zrzut i omówienie emulatora w raporcie (sekcja 13).
 
 ## 11. Zrzuty ekranu
 
-Zrzuty są w katalogu `zrzuty/` i wstawione w odpowiednie miejsca raportów. Zrobione 2026-11-07, przed zniszczeniem środowiska.
+Zrzuty są w katalogu `zrzuty/` i wstawione w odpowiednie miejsca raportów. Zrobione 2026-11-07, przed zniszczeniem środowiska. Zrzut floci pochodzi z osobnego przebiegu lokalnego.
 
 | Plik | Co pokazuje | Gdzie użyty |
 |---|---|---|
@@ -250,11 +250,11 @@ Zrzuty są w katalogu `zrzuty/` i wstawione w odpowiednie miejsca raportów. Zro
 | `12a_gcs_lakehouse_iceberg.png`, `12b_…_orders_events_data.png` | katalogi Iceberg w GCS, pliki Parquet + `metadata/` | zadanie 1, format |
 | `13a`, `13b_pubsub_orders_events_bridge*.png` | metryki subskrypcji Pub/Sub czytanej przez bridge | zadanie 1, krok poza Snowflake |
 | `14_gcp_budzet.png` | budżet GCP $50, alerty 50/75/90/100% | sekcja 8 |
-
+| `15_floci.png` | bucket S3 w sekcji Storage lokalnej konsoli floci | zadanie 3 |
 
 ## 12. Zniszczenie środowiska (krok 10)
 
-Najpierw zrobiliśmy zrzuty, PDF-y i końcowy odczyt kosztów, potem `mise run destroy` (`logi/40_destroy.log`, 6,5 min):
+Po zebraniu zrzutów, danych do raportów i końcowego odczytu kosztów uruchomiliśmy `mise run destroy` (6,5 min).
 
 | Etap | Wynik |
 |---|---|
@@ -264,12 +264,17 @@ Najpierw zrobiliśmy zrzuty, PDF-y i końcowy odczyt kosztów, potem `mise run d
 | `terraform destroy` w `gcp/` | 17 zasobów usuniętych |
 | `terraform destroy` w `bootstrap/` | 12 zasobów usuniętych |
 
-`mise run verify-destroyed` (`logi/41_verify_destroyed.log`):
+Zapisany wynik `mise run verify-destroyed`.
 
 ```
 All clean. GCP projects are pending deletion (Google purges them after 30 days; their IDs stay reserved until then).
 The Snowflake trial account expires on its own.
 ```
 
-ID projektów `tbd-2026z-studz5-mgmt` i `tbd-2026z-studz5-data` są zablokowane przez 30 dni. Ponowna budowa wymagałaby
-nowego `TF_VAR_team_id`.
+## 13. Zadanie 3 z emulatorem floci
+
+W punkcie 11 uruchomiliśmy lokalny emulator AWS `floci/floci:2.4.0` z [Docker Compose](floci/compose.yml).
+[Konfiguracja Terraform](floci/main.tf) używa providera `hashicorp/aws ~> 6.0` w regionie `eu-central-1`, a zmienna
+`AWS_ENDPOINT_URL` kierowała żądania do lokalnego emulatora. Terraform utworzył jeden bucket S3.
+
+Raport: [zadanie3_floci.md](zadanie3_floci.md) i [pdf/z5-floci.pdf](pdf/z5-floci.pdf) opisują korzyści dla kosztów, czasu pracy i CI.
