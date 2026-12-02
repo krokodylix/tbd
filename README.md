@@ -20,7 +20,7 @@ oraz osobne ćwiczenie z lokalnym emulatorem AWS floci z punktu 11.
 4. [Uruchomienie przepływu danych](#4-uruchomienie-przepływu-danych)
 5. [Testy](#5-testy-mise-run-test)
 6. [Zadanie 1: lineage](#6-zadanie-1-lineage)
-7. [Zadanie 2: rola MARKETING i maskowanie](#7-zadanie-2-rola-marketing-i-maskowanie)
+7. [Zadanie 2: rola MARKETING](#7-zadanie-2-rola-marketing)
 8. [Koszty](#8-koszty)
 9. [Problemy i ich rozwiązania](#9-problemy-i-ich-rozwiązania)
 10. [Kryteria sukcesu](#10-kryteria-sukcesu)
@@ -183,7 +183,7 @@ Raport: [zadanie1_lineage.md](zadanie1_lineage.md) i [pdf/z5-lineage.pdf](pdf/z5
 
 ## 7. Zadanie 2: rola MARKETING
 
-Raport: [zadanie2_masking.md](zadanie2_masking.md) i [pdf/z5-masking.pdf](pdf/z5-masking.pdf).
+Notatnik [zadanie2/03_masking_z5.py](zadanie2/03_masking_z5.py), wyniki w [pdf/z5-masking.pdf](pdf/z5-masking.pdf)
 
 Siedem funkcji maskujących (co drugi znak, pseudonim e-maila z domeną, cyfry → `#`, pierwszy i ostatni znak, dekada urodzenia,
 sieć /16, pełne ukrycie karty). Kontrola w Snowflake i w Sparku: **22/22 PASS**. MARKETING widzi wszystkie wiersze
